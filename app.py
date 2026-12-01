@@ -181,6 +181,30 @@ h1,h2,h3{font-family:'Space Grotesk',sans-serif!important;color:#f2f7ff!importan
 .kpi-value{font-family:'Space Grotesk';font-size:32px;font-weight:700;margin-top:7px;color:#f3f8ff}
 .kpi-foot{color:#67e8f9;font-size:11px}
 .kicker{color:#67e8f9;text-transform:uppercase;letter-spacing:1.5px;font-size:11px;font-weight:700;margin-top:12px}
+
+.command-hero{display:grid;grid-template-columns:1.65fr 1fr;gap:18px;padding:30px;border:1px solid #365b7b;border-radius:22px;background:linear-gradient(118deg,rgba(22,64,99,.98),rgba(9,26,44,.98));box-shadow:0 18px 45px rgba(0,0,0,.18);margin-bottom:20px;position:relative;overflow:hidden}
+.command-hero:after{content:"";position:absolute;width:260px;height:260px;border:1px solid rgba(103,232,249,.18);border-radius:50%;right:7%;top:-115px;box-shadow:0 0 0 28px rgba(103,232,249,.035),0 0 0 58px rgba(103,232,249,.025)}
+.command-title{font-family:'Space Grotesk';font-size:clamp(27px,3.3vw,42px);line-height:1.12;font-weight:700;color:#f5faff;margin:12px 0}
+.command-copy{font-size:14px;line-height:1.7;color:#c3d6e8;max-width:690px}
+.command-pill{display:inline-block;border:1px solid #3b7895;border-radius:99px;padding:6px 11px;color:#8be9f7;font-size:10px;font-weight:700;letter-spacing:1.4px}
+.command-side{position:relative;z-index:1;align-self:center;border:1px solid #315575;border-radius:16px;background:rgba(4,17,31,.38);padding:18px}
+.command-side-label{font-size:10px;letter-spacing:1.5px;color:#8db3ce;font-weight:700}
+.command-side-value{font-family:'Space Grotesk';font-size:28px;color:#f4fbff;font-weight:700;margin:8px 0 2px}
+.command-side-note{font-size:12px;color:#b8cde0}
+.section-head{display:flex;align-items:center;justify-content:space-between;margin:22px 0 10px}
+.section-tag{font-size:10px;letter-spacing:1.5px;color:#67e8f9;font-weight:700}
+.panel{background:linear-gradient(145deg,#122b43,#0b1b2d);border:1px solid #2d4964;border-radius:16px;padding:17px 18px;margin-bottom:12px}
+.panel-title{font-size:14px;font-weight:700;color:#eaf4ff;margin-bottom:8px}
+.panel-muted{font-size:12px;color:#a9bfd3}
+.status-track{height:9px;background:#263c52;border-radius:99px;overflow:hidden;margin:10px 0}
+.status-fill{height:9px;background:linear-gradient(90deg,#0ea5e9,#34d399);border-radius:99px}
+.priority-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid #263d54}
+.priority-row:last-child{border-bottom:0}
+.priority-name{font-size:12px;color:#e4effa;font-weight:600}
+.priority-meta{font-size:11px;color:#9fb5ca;margin-top:3px}
+.priority-badge{font-size:10px;font-weight:700;border-radius:99px;padding:5px 9px;background:rgba(251,113,133,.14);color:#fda4af;border:1px solid rgba(251,113,133,.35)}
+@media(max-width:750px){.command-hero{grid-template-columns:1fr}.command-side{margin-top:5px}}
+
 .stButton>button,.stFormSubmitButton>button{border-radius:10px;border:1px solid #38bdf8;background:linear-gradient(90deg,#2563eb,#0891b2);color:white;font-weight:700;min-height:42px}
 div[data-testid="stTextInput"] input,div[data-testid="stTextArea"] textarea,div[data-baseweb="select"]>div{background:#0d1d30;color:#edf5ff;border-color:#35516e;border-radius:9px}
 div[data-testid="stExpander"]{border:1px solid #2d4764;border-radius:12px;background:#0e2034}
@@ -248,42 +272,112 @@ st.sidebar.success(tr("Prototype online"))
 st.sidebar.caption(f"{len(df)} { 'कुल शिकायतें' if HI else 'complaint records'}")
 
 if page=="Dashboard":
-    total=len(df); pending=int((df.status=="Pending").sum()) if total else 0
+    total=len(df)
+    pending=int((df.status=="Pending").sum()) if total else 0
     resolved=int((df.status=="Resolved").sum()) if total else 0
-    critical=int((df.severity=="Critical").sum()) if total else 0
-    hero_box("01 / अवलोकन" if HI else "01 / OVERVIEW","नागरिक शिकायत एवं सेवा निगरानी केंद्र" if HI else "Grievance Intelligence Command Center","नागरिकों की शिकायतें, बार-बार सामने आ रही समस्याएँ और विभागीय कार्रवाई एक ही स्थान पर देखें।" if HI else "A unified view of citizen reports, recurring patterns and preventive action.")
+    critical=int(df.severity.isin(["Critical","High"]).sum()) if total else 0
+    resolution_rate=round((resolved/total)*100) if total else 0
+    urgent_label="उच्च प्राथमिकता वाले मामले" if HI else "HIGH-PRIORITY WATCH"
+    hero_title="नागरिक सेवा कमांड सेंटर" if HI else "Civic Service Command Center"
+    hero_copy=("शिकायतों को समझें, बार-बार आने वाली समस्याओं की पहचान करें और समय पर विभागीय कार्रवाई को प्राथमिकता दें।"
+               if HI else "Turn citizen grievances into clearer service signals. Monitor recurring issues, prioritise urgent reports and coordinate preventive action.")
+    side_label="आज का सेवा अवलोकन" if HI else "SERVICE SNAPSHOT"
+    side_note="दर्ज शिकायतों के आधार पर" if HI else "Based on registered reports"
+    st.markdown(f"""
+    <div class="command-hero">
+      <div>
+        <span class="command-pill">🏛️ NYAYA AI &nbsp; • &nbsp; CIVIC INTELLIGENCE</span>
+        <div class="command-title">{hero_title}</div>
+        <div class="command-copy">{hero_copy}</div>
+      </div>
+      <div class="command-side">
+        <div class="command-side-label">{side_label}</div>
+        <div class="command-side-value">{resolution_rate}%</div>
+        <div class="command-side-note">{'निस्तारण दर' if HI else 'RESOLUTION RATE'} · {resolved} / {total} {'शिकायतें' if HI else 'reports'}</div>
+        <div class="status-track"><div class="status-fill" style="width:{resolution_rate}%"></div></div>
+        <div class="command-side-note">{side_note}</div>
+      </div>
+    </div>
+    """,unsafe_allow_html=True)
+
+    st.markdown(f"<div class='section-tag'>01 / {'मुख्य संकेतक' if HI else 'KEY SERVICE INDICATORS'}</div>",unsafe_allow_html=True)
     a,b,c,d=st.columns(4)
-    card(a,"📨",tr("Total reports"),total,tr("All registered complaints"))
-    card(b,"⏳",tr("Pending"),pending,tr("Awaiting department action"))
-    card(c,"✅",tr("Resolved"),resolved,tr("Marked resolved"))
-    card(d,"🚨",tr("Critical"),critical,tr("Requires urgent review"))
-    l,r=st.columns(2)
+    card(a,"📨",tr("Total reports"),total,"सभी दर्ज शिकायतें" if HI else "All registered reports")
+    card(b,"⏳",tr("Pending"),pending,"कार्रवाई की प्रतीक्षा" if HI else "Awaiting action")
+    card(c,"✅",tr("Resolved"),resolved,"निस्तारित शिकायतें" if HI else "Marked resolved")
+    card(d,"🚨","उच्च प्राथमिकता" if HI else "High priority",critical,"तत्काल समीक्षा योग्य" if HI else "Needs closer review")
+
+    left,right=st.columns([1.15,0.85],gap="large")
+    with left:
+        st.markdown(f"<div class='section-tag'>02 / {'शिकायत विश्लेषण' if HI else 'GRIEVANCE ANALYTICS'}</div>",unsafe_allow_html=True)
+        with st.container(border=True):
+            st.subheader("श्रेणी के अनुसार शिकायतें" if HI else "Complaints by service category")
+            if total:
+                ch=df.category.value_counts().rename_axis("Category").reset_index(name="Reports")
+                fig=px.pie(ch,names="Category",values="Reports",hole=.64,color="Category",color_discrete_map=COLORS)
+                fig.update_traces(textposition="inside",textinfo="percent")
+                fig.update_layout(paper_bgcolor="rgba(0,0,0,0)",font_color="#dce8f7",legend_title="",margin=dict(t=8,b=8,l=4,r=4),height=300)
+                st.plotly_chart(fig,use_container_width=True)
+            else:
+                st.info("शिकायत दर्ज करने या डेमो डेटा लोड करने के बाद विश्लेषण दिखाई देगा।" if HI else "Analytics will appear after reports are added.")
+    with right:
+        st.markdown(f"<div class='section-tag'>03 / {'स्थिति की निगरानी' if HI else 'STATUS MONITOR'}</div>",unsafe_allow_html=True)
+        with st.container(border=True):
+            st.subheader("शिकायतों की स्थिति" if HI else "Complaint status")
+            if total:
+                for label,count,color in [
+                    ("निस्तारित" if HI else "Resolved",resolved,"#34d399"),
+                    ("लंबित" if HI else "Pending",pending,"#fbbf24"),
+                ]:
+                    pct=round(count/total*100)
+                    st.markdown(f"<div style='display:flex;justify-content:space-between;font-size:12px;color:#dce8f7'><b>{label}</b><span>{count} · {pct}%</span></div><div class='status-track'><div style='height:9px;width:{pct}%;background:{color};border-radius:99px'></div></div>",unsafe_allow_html=True)
+                st.caption("स्थिति का डेटा शिकायत रजिस्टर से लिया गया है।" if HI else "Status is calculated from the complaint register.")
+            else:
+                st.info("अभी कोई शिकायत दर्ज नहीं है।" if HI else "No reports have been registered yet.")
+        with st.container(border=True):
+            st.subheader("वार्ड निगरानी" if HI else "Ward activity")
+            if total:
+                ward_counts=df.ward.astype(str).value_counts().head(5)
+                for ward,count in ward_counts.items():
+                    st.markdown(f"<div class='priority-row'><div><div class='priority-name'>📍 {'वार्ड' if HI else 'Ward'} {ward}</div><div class='priority-meta'>{'दर्ज शिकायतें' if HI else 'Registered reports'}</div></div><b>{count}</b></div>",unsafe_allow_html=True)
+            else:
+                st.caption("डेटा उपलब्ध होने पर वार्ड गतिविधि दिखेगी।" if HI else "Ward activity will appear when reports are added.")
+
+    st.markdown(f"<div class='section-tag'>04 / {urgent_label}</div>",unsafe_allow_html=True)
+    urgent=df[df.severity.isin(["High","Critical"])].head(5) if total else pd.DataFrame()
+    with st.container(border=True):
+        if not urgent.empty:
+            for _,item in urgent.iterrows():
+                badge_text=("अति आवश्यक" if item.severity=="Critical" else "उच्च" if item.severity=="High" else item.severity) if HI else item.severity.upper()
+                st.markdown(f"<div class='priority-row'><div><div class='priority-name'>#{item.id} · {item.title}</div><div class='priority-meta'>{'वार्ड' if HI else 'Ward'} {item.ward} · {item.location} · {item.category}</div></div><span class='priority-badge'>{badge_text}</span></div>",unsafe_allow_html=True)
+        else:
+            st.caption("कोई उच्च प्राथमिकता वाली शिकायत दर्ज नहीं है।" if HI else "No high-priority reports are currently registered.")
+
+    l,r=st.columns([1,1],gap="large")
     with l:
-        st.markdown("<div class='kicker'>02 / SERVICE MIX</div>",unsafe_allow_html=True); st.subheader(tr("Complaints by category"))
-        if total:
-            ch=df.category.value_counts().rename_axis("Category").reset_index(name="Reports")
-            fig=px.pie(ch,names="Category",values="Reports",hole=.68,color="Category",color_discrete_map=COLORS)
-            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)",font_color="#dce8f7",legend_title="",margin=dict(t=8,b=8))
-            st.plotly_chart(fig,use_container_width=True)
-        else: st.info("Submit a complaint or load fictional demo data.")
+        st.markdown(f"<div class='section-tag'>05 / {'बार-बार आने वाली समस्याएँ' if HI else 'RECURRING ISSUE SIGNALS'}</div>",unsafe_allow_html=True)
+        with st.container(border=True):
+            if not root.empty:
+                st.dataframe(root[["Ward","Category","Locality","Reports","Signal Score"]].head(6),use_container_width=True,hide_index=True)
+                st.caption("यह संकेत आगे जाँच के लिए हैं, सत्यापित मूल कारण नहीं।" if HI else "Signals for investigation — not verified root causes.")
+            else:
+                st.info("अभी दोहराए गए पैटर्न नहीं मिले।" if HI else "No recurring patterns detected yet.")
     with r:
-        st.markdown("<div class='kicker'>03 / WARD MONITOR</div>",unsafe_allow_html=True); st.subheader(tr("Complaint volume by ward"))
-        if total:
-            ch=df.ward.value_counts().rename_axis("Ward").reset_index(name="Reports")
-            fig=px.bar(ch,x="Ward",y="Reports",text="Reports",color="Reports",color_continuous_scale=["#164e63","#0ea5e9","#93c5fd"])
-            fig.update_layout(paper_bgcolor="rgba(0,0,0,0)",plot_bgcolor="rgba(0,0,0,0)",font_color="#dce8f7",coloraxis_showscale=False)
-            st.plotly_chart(fig,use_container_width=True)
-        else: st.info("Ward analytics will appear after complaints are added.")
-    st.markdown("<div class='kicker'>04 / RECURRING SIGNALS</div>",unsafe_allow_html=True)
-    if not root.empty: st.dataframe(root,use_container_width=True,hide_index=True)
-    else: st.info("No repeated ward/category/locality clusters detected yet.")
-    st.markdown("<div class='kicker'>05 / RECENT REPORTS</div>",unsafe_allow_html=True)
-    if total: st.dataframe(df[["id","title","category","ward","location","severity","status","date"]].head(8),use_container_width=True,hide_index=True)
-    with st.expander("🧪 Fictional hackathon demo data"):
-        st.write("Adds nine illustrative records. They are not real citizen reports.")
-        if st.button("Load demo dataset"):
-            if demo_data(): st.success("Demo records loaded."); st.rerun()
-            else: st.warning("Database already contains records; demo data was not duplicated.")
+        st.markdown(f"<div class='section-tag'>06 / {'हाल की गतिविधि' if HI else 'LATEST ACTIVITY'}</div>",unsafe_allow_html=True)
+        with st.container(border=True):
+            if total:
+                st.dataframe(df[["id","title","category","ward","severity","status"]].head(6),use_container_width=True,hide_index=True)
+            else:
+                st.info("हाल की शिकायतें यहाँ दिखाई देंगी।" if HI else "Recent reports will appear here.")
+
+    with st.expander("🧪 Fictional hackathon demo data / काल्पनिक डेमो डेटा"):
+        st.write("यह केवल प्रदर्शन के लिए काल्पनिक रिकॉर्ड जोड़ता है।" if HI else "Adds illustrative records for demonstration only. These are not real citizen reports.")
+        if st.button("डेमो डेटा लोड करें" if HI else "Load demo dataset"):
+            if demo_data():
+                st.success("डेमो रिकॉर्ड जोड़ दिए गए।" if HI else "Demo records loaded.")
+                st.rerun()
+            else:
+                st.warning("डेटाबेस में रिकॉर्ड पहले से मौजूद हैं।" if HI else "Records already exist; demo data was not duplicated.")
 
 elif page=="Submit Complaint":
     hero_box("02 / नागरिक शिकायत" if HI else "02 / CITIZEN INTAKE","नागरिक शिकायत दर्ज करें" if HI else "Register a grievance","समस्या का विवरण दें। प्रणाली श्रेणी का सुझाव देगी, जिसकी अधिकारी द्वारा पुष्टि की जानी चाहिए।" if HI else "The system suggests a category; a human operator should verify it.")
