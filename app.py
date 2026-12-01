@@ -11,38 +11,17 @@ from sklearn.metrics.pairwise import cosine_similarity
 st.set_page_config(page_title="NYAYA AI | Civic Intelligence", page_icon="🏛️", layout="wide")
 DB = "nyaya.db"
 
-RULES = {
-    "Water Supply": {
-        "phrases": ["no water supply", "water shortage", "pipeline leak", "low water pressure",
-                    "dirty water", "water leakage", "paani nahi", "pani nahi", "nal mein paani"],
-        "words": ["water", "pipeline", "leak", "tap", "paani", "pani"]
-    },
-    "Road & Transport": {
-        "phrases": ["road damage", "damaged road", "large pothole", "traffic jam",
-                    "broken road", "sadak kharab", "sadak mein gaddhe"],
-        "words": ["road", "pothole", "traffic", "bridge", "footpath", "sadak", "gaddha"]
-    },
-    "Electricity": {
-        "phrases": ["power cut", "power outage", "no electricity", "street lights not working",
-                    "transformer fault", "bijli nahi", "light nahi"],
-        "words": ["electricity", "power", "light", "wire", "transformer", "bijli", "voltage"]
-    },
-    "Sanitation": {
-        "phrases": ["garbage not collected", "overflowing dustbin", "drain blockage",
-                    "sewage overflow", "kachra nahi", "naali band"],
-        "words": ["garbage", "waste", "dustbin", "drain", "sewage", "kachra", "naali"]
-    },
-    "Public Safety": {
-        "phrases": ["unsafe area", "open manhole", "fallen electric wire", "dangerous building",
-                    "public safety", "khula manhole"],
-        "words": ["safety", "danger", "security", "unsafe", "manhole", "crime", "suraksha"]
-    },
-}
+from nyaya_core import classify, clean, validate_complaint
+
 COLORS = {"Water Supply":"#38BDF8","Road & Transport":"#F59E0B","Electricity":"#A78BFA",
           "Sanitation":"#34D399","Public Safety":"#FB7185","Other":"#94A3B8"}
 
 def connect():
-    return sqlite3.connect(DB, timeout=20)
+    # SQLite connections are short-lived; WAL improves concurrent read/write behaviour.
+    con = sqlite3.connect(DB, timeout=20)
+    con.execute("PRAGMA foreign_keys=ON")
+    con.execute("PRAGMA busy_timeout=20000")
+    return con
 
 def initialize():
     with connect() as con:
@@ -52,6 +31,10 @@ def initialize():
         con.execute("""CREATE TABLE IF NOT EXISTS actions (
             id INTEGER PRIMARY KEY AUTOINCREMENT, ward TEXT, category TEXT,
             recommendation TEXT, status TEXT)""")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_complaints_ward_category ON complaints(ward, category)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status)")
+        con.execute("CREATE INDEX IF NOT EXISTS idx_actions_status ON actions(status)")
+        con.execute("PRAGMA journal_mode=WAL")
 
 def get_complaints():
     with connect() as con:
@@ -61,33 +44,14 @@ def get_actions():
     with connect() as con:
         return pd.read_sql_query("SELECT * FROM actions ORDER BY id DESC", con)
 
-def clean(text):
-    text = str(text or "").lower()
-    text = re.sub(r"[^a-z0-9\u0900-\u097f\s]", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
-
-def classify(text):
-    """Transparent weighted rules; confidence is a heuristic, not a probability."""
-    text = clean(text)
-    scores = {}
-    for category, rules in RULES.items():
-        phrase_score = sum(3 for p in rules["phrases"] if re.search(r"(?<!\w)"+re.escape(clean(p))+r"(?!\w)", text))
-        word_score = sum(1 for w in rules["words"] if re.search(r"(?<!\w)"+re.escape(w)+r"(?!\w)", text))
-        scores[category] = phrase_score + word_score
-    ranked = sorted(scores.items(), key=lambda x:x[1], reverse=True)
-    best, top = ranked[0]
-    second = ranked[1][1]
-    if top == 0:
-        return "Other", 0, scores, "No clear category evidence. Manual review required."
-    evidence = min(top/6, 1)
-    separation = max(0, (top-second)/max(top,1))
-    confidence = round(100*(.65*evidence+.35*separation))
-    note = ("Ambiguous match — operator review required." if top == second or confidence < 40
-            else "Moderate match — review recommended." if confidence < 65
-            else "Strong rule match — verify before official assignment.")
-    return best, confidence, scores, note
-
 def add_complaint(title, description, category, ward, location, severity):
+    errors = validate_complaint(title, description, ward, location)
+    if errors:
+        raise ValueError(" ".join(errors))
+    allowed_categories = {"Water Supply", "Road & Transport", "Electricity", "Sanitation", "Public Safety", "Other"}
+    allowed_severities = {"Low", "Medium", "High", "Critical"}
+    if category not in allowed_categories or severity not in allowed_severities:
+        raise ValueError("Invalid category or priority.")
     with connect() as con:
         con.execute("""INSERT INTO complaints
             (title,description,category,ward,location,severity,status,date)
@@ -383,22 +347,29 @@ elif page=="Submit Complaint":
     hero_box("02 / नागरिक शिकायत" if HI else "02 / CITIZEN INTAKE","नागरिक शिकायत दर्ज करें" if HI else "Register a grievance","समस्या का विवरण दें। प्रणाली श्रेणी का सुझाव देगी, जिसकी अधिकारी द्वारा पुष्टि की जानी चाहिए।" if HI else "The system suggests a category; a human operator should verify it.")
     with st.container(border=True):
         with st.form("complaint_form",clear_on_submit=True):
-            title=st.text_input(tr("Complaint title"),placeholder="उदाहरण: सुबह पानी की आपूर्ति नहीं हो रही" if HI else "Example: No water supply in the morning")
-            desc=st.text_area(tr("Describe the problem"),placeholder="क्या समस्या है, कब से है और किस क्षेत्र में है?" if HI else "What happened, since when, how often, and which landmark?",height=130)
+            title=st.text_input(tr("Complaint title"),max_chars=120,placeholder="उदाहरण: सुबह पानी की आपूर्ति नहीं हो रही" if HI else "Example: No water supply in the morning")
+            desc=st.text_area(tr("Describe the problem"),max_chars=2000,placeholder="क्या समस्या है, कब से है और किस क्षेत्र में है?" if HI else "What happened, since when, how often, and which landmark?",height=130)
             a,b,c=st.columns(3)
-            ward=a.text_input(tr("Ward number"),placeholder="जैसे 5" if HI else "e.g. 5")
-            location=b.text_input(tr("Locality / landmark"),placeholder="जैसे शांति नगर" if HI else "e.g. Shanti Nagar")
+            ward=a.text_input(tr("Ward number"),max_chars=20,placeholder="जैसे 5" if HI else "e.g. 5")
+            location=b.text_input(tr("Locality / landmark"),max_chars=120,placeholder="जैसे शांति नगर" if HI else "e.g. Shanti Nagar")
             severity_label=c.selectbox(tr("Priority"),["कम","मध्यम","उच्च","अति आवश्यक"] if HI else ["Low","Medium","High","Critical"],index=1)
             severity={"कम":"Low","मध्यम":"Medium","उच्च":"High","अति आवश्यक":"Critical"}.get(severity_label,severity_label)
             submit=st.form_submit_button("✨ शिकायत का विश्लेषण करें और दर्ज करें" if HI else "✨ Analyse & register complaint",use_container_width=True)
             if submit:
-                if not all([title.strip(),desc.strip(),ward.strip(),location.strip()]): st.error("Please complete all fields.")
+                errors = validate_complaint(title, desc, ward, location)
+                if errors:
+                    for error in errors:
+                        st.error(error)
                 else:
                     category,confidence,_,note=classify(title+" "+desc)
-                    add_complaint(title.strip(),desc.strip(),category,ward.strip(),location.strip(),severity)
-                    st.success("Complaint registered.")
-                    st.info(f"Suggested category: {category} · Rule-match indicator: {confidence}%")
-                    st.caption(note); st.rerun()
+                    try:
+                        add_complaint(title.strip(),desc.strip(),category,ward.strip(),location.strip(),severity)
+                    except (ValueError, sqlite3.Error):
+                        st.error("The complaint could not be saved. Please review the fields and try again.")
+                    else:
+                        st.success("Complaint registered.")
+                        st.info(f"Suggested category: {category} · Rule-match indicator: {confidence}%")
+                        st.caption(note); st.rerun()
     st.caption("डेमो के लिए केवल काल्पनिक जानकारी दें। नाम, फोन नंबर या अन्य संवेदनशील व्यक्तिगत जानकारी दर्ज न करें।" if HI else "For demos, use fictional information only. Do not enter sensitive personal details.")
 
 elif page=="AI Complaint Analyzer":
@@ -474,3 +445,4 @@ elif page=="Prevention Center":
 
 st.sidebar.divider()
 st.sidebar.caption("NYAYA AI · प्रारूप — सभी सुझावों की अधिकारी द्वारा पुष्टि आवश्यक है।" if HI else "NYAYA AI · Prototype — verify all suggestions with a human reviewer.")
+st.sidebar.warning("डेमो में वास्तविक नाम, फोन, पता या संवेदनशील जानकारी न डालें।" if HI else "Prototype security notice: do not enter real names, phone numbers, exact home addresses or sensitive personal data. Authentication, encryption and production hosting are not yet implemented.")
