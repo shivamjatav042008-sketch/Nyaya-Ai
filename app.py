@@ -13,6 +13,70 @@ DB = "nyaya.db"
 
 from nyaya_core import classify, clean, validate_complaint
 
+
+# ---- SECURITY: staff authentication (credentials live in Streamlit Secrets) ----
+import hashlib
+import hmac
+import secrets as crypto_secrets
+
+PBKDF2_ITERATIONS = 310_000
+
+def verify_staff_password(username: str, password: str):
+    """Verify PBKDF2 password hashes stored in Streamlit Secrets."""
+    try:
+        user = st.secrets["auth"]["users"].get(username)
+        if not user:
+            # Perform a dummy hash to reduce username-enumeration timing differences.
+            hashlib.pbkdf2_hmac("sha256", password.encode(), b"nyaya-dummy-salt", PBKDF2_ITERATIONS)
+            return None
+        salt = bytes.fromhex(str(user["salt"]))
+        expected = str(user["password_hash"])
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ITERATIONS).hex()
+        if hmac.compare_digest(actual, expected):
+            role = str(user.get("role", "viewer")).lower()
+            return role if role in {"admin", "officer", "viewer"} else None
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None
+
+def require_staff_login():
+    """Gate all complaint records and staff tools behind an authenticated session."""
+    if st.session_state.get("nyaya_authenticated") is True:
+        with st.sidebar:
+            st.success(f"Signed in as: {st.session_state.get('nyaya_username', 'staff')} ({st.session_state.get('nyaya_role', 'viewer')})")
+            if st.button("Log out / लॉग आउट", use_container_width=True):
+                for key in ("nyaya_authenticated", "nyaya_username", "nyaya_role", "login_attempts"):
+                    st.session_state.pop(key, None)
+                st.rerun()
+        return True
+
+    st.title("🏛️ NYAYA AI — Staff sign in")
+    st.info("This prototype now requires staff sign-in. Credentials are stored in Streamlit Secrets, not in the source code.")
+    with st.form("staff_login"):
+        username = st.text_input("Username", max_chars=60)
+        password = st.text_input("Password", type="password", max_chars=256)
+        submitted = st.form_submit_button("Sign in", use_container_width=True)
+    if submitted:
+        attempts = int(st.session_state.get("login_attempts", 0))
+        if attempts >= 8:
+            st.error("Too many attempts in this session. Reload later or ask the app administrator.")
+            return False
+        role = verify_staff_password(username.strip(), password)
+        if role:
+            st.session_state["nyaya_authenticated"] = True
+            st.session_state["nyaya_username"] = username.strip()
+            st.session_state["nyaya_role"] = role
+            st.session_state["login_attempts"] = 0
+            st.rerun()
+        else:
+            st.session_state["login_attempts"] = attempts + 1
+            st.error("Sign-in failed. Check your username and password.")
+    st.caption("Do not use real citizen data in this prototype. Session-only attempt limits are not a substitute for production rate limiting.")
+    return False
+
+if not require_staff_login():
+    st.stop()
+
 COLORS = {"Water Supply":"#38BDF8","Road & Transport":"#F59E0B","Electricity":"#A78BFA",
           "Sanitation":"#34D399","Public Safety":"#FB7185","Other":"#94A3B8"}
 
@@ -336,7 +400,9 @@ if page=="Dashboard":
 
     with st.expander("🧪 Fictional hackathon demo data / काल्पनिक डेमो डेटा"):
         st.write("यह केवल प्रदर्शन के लिए काल्पनिक रिकॉर्ड जोड़ता है।" if HI else "Adds illustrative records for demonstration only. These are not real citizen reports.")
-        if st.button("डेमो डेटा लोड करें" if HI else "Load demo dataset"):
+        if st.session_state.get("nyaya_role") != "admin":
+            st.caption("Only an admin can load demo data.")
+        elif st.button("डेमो डेटा लोड करें" if HI else "Load demo dataset"):
             if demo_data():
                 st.success("डेमो रिकॉर्ड जोड़ दिए गए।" if HI else "Demo records loaded.")
                 st.rerun()
@@ -424,7 +490,9 @@ elif page=="Prevention Center":
                 l.markdown(f"**🛡️ {item['Category']} · Ward {item['Ward']} · {item['Locality']}**")
                 l.write(f"{item['Reports']} reports · Signal score {item['Signal Score']}/100")
                 l.write(advice(item["Category"]))
-                if r.button("＋ कार्रवाई बनाएँ" if HI else "＋ Create action",key=f"create_{item['Ward']}_{item['Category']}_{item['Locality']}"):
+                if st.session_state.get("nyaya_role") not in {"admin", "officer"}:
+                    r.caption("Viewer role: read-only")
+                elif r.button("＋ कार्रवाई बनाएँ" if HI else "＋ Create action",key=f"create_{item['Ward']}_{item['Category']}_{item['Locality']}"):
                     with connect() as con:
                         con.execute("INSERT INTO actions (ward,category,recommendation,status) VALUES (?,?,?,?)",
                                     (item["Ward"],item["Category"],advice(item["Category"]),"Planned"))
@@ -439,7 +507,9 @@ elif page=="Prevention Center":
                 a,b=st.columns([2,1]); a.markdown(f"**{action['category']} · Ward {action['ward']}**"); a.write(action["recommendation"])
                 current=action["status"] if action["status"] in statuses else "Planned"
                 new=b.selectbox("Action status",statuses,index=statuses.index(current),key=f"status_{action['id']}")
-                if b.button("स्थिति अपडेट करें" if HI else "Update status",key=f"update_{action['id']}"):
+                if st.session_state.get("nyaya_role") not in {"admin", "officer"}:
+                    b.caption("Viewer role: read-only")
+                elif b.button("स्थिति अपडेट करें" if HI else "Update status",key=f"update_{action['id']}"):
                     with connect() as con: con.execute("UPDATE actions SET status=? WHERE id=?",(new,action["id"]))
                     st.success("Status updated."); st.rerun()
 
